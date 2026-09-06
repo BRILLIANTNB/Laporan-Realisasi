@@ -155,6 +155,41 @@ img.preview {
   border: 1px solid var(--border);
   object-fit: cover;
 }
+.gallery {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.gallery .thumb {
+  position: relative;
+  width: 72px;
+  height: 72px;
+}
+.gallery .thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+}
+.gallery .thumb .remove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--err);
+  color: #fff;
+  border: 2px solid #fff;
+  font-size: 12px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
 .ghost-btn {
   width: 100%;
   padding: 11px;
@@ -251,15 +286,37 @@ img.preview {
   line-height: 1.5;
   margin-top: 4px;
 }
+#configPanel {
+  display: none;
+  max-width: 560px;
+  margin: 0 auto;
+}
+#configPanel.show { display: block; }
 
 </style>
 </head>
 <body>
 
 <header class="topbar">
-  <h1>Laporan Realisasi BPU</h1>
-  <p>Bukti Permintaan/Pemakaian Uang &mdash; isi di HP, langsung jadi file Excel siap print</p>
+  <div style="display:flex; align-items:center; justify-content:space-between;">
+    <div>
+      <h1>Laporan Realisasi BPU</h1>
+      <p>Bukti Permintaan/Pemakaian Uang &mdash; isi di HP, langsung jadi file Excel siap print</p>
+    </div>
+    <button id="btnConfigToggle" aria-label="Pengaturan" style="background:none; border:1px solid #33506e; color:#fff; border-radius:8px; width:38px; height:38px; font-size:18px; cursor:pointer; flex-shrink:0;">⚙</button>
+  </div>
 </header>
+
+<div id="configPanel" class="config-panel">
+  <div class="card" style="margin:12px 16px 0;">
+    <h2><span class="num">⚙</span>Pengaturan Upload ke Drive <span style="font-weight:400; color:var(--text-mute); font-size:12px;">(opsional)</span></h2>
+    <label for="cfgAppsScriptUrl">Apps Script Web App URL</label>
+    <input type="text" id="cfgAppsScriptUrl" placeholder="https://script.google.com/macros/s/.../exec">
+    <p class="hint">Sudah otomatis tersambung ke folder Form BPU di Drive, gak perlu diisi lagi. Kolom ini cuma buat jaga-jaga kalau suatu saat mau ganti folder/Apps Script tujuan.</p>
+    <button type="button" class="ghost-btn" id="btnSaveConfig">Simpan Pengaturan</button>
+    <p class="note" id="cfgSavedMsg" style="text-align:center; color:var(--ok); font-weight:600;"></p>
+  </div>
+</div>
 
 <main>
 
@@ -316,16 +373,16 @@ img.preview {
   <div class="card">
     <h2><span class="num">2</span>Bukti Transfer / Pembayaran</h2>
 
-    <label>Upload foto bukti transfer</label>
+    <label>Upload foto bukti transfer <span style="font-weight:400; color:var(--text-mute); font-size:12px;">(boleh lebih dari 1)</span></label>
     <div class="file-row">
       <label class="file-btn">
         📎 Pilih Foto
-        <input type="file" id="buktiTfInput" accept="image/*" capture="environment">
+        <input type="file" id="buktiTfInput" accept="image/*" capture="environment" multiple>
       </label>
-      <img id="buktiTfPreview" class="preview" alt="preview bukti tf">
     </div>
+    <div id="buktiTfGallery" class="gallery"></div>
     <button type="button" class="ghost-btn" id="btnBacaOtomatis">✨ Baca Otomatis dari Foto</button>
-    <p class="note">Fitur baca otomatis pakai AI, cuma jalan kalau halaman ini dibuka lewat Claude. Kalau gagal / dibuka di luar Claude, isi manual aja di bawah &mdash; gampang kok, tetap dicek dulu sebelum dibuat laporan.</p>
+    <p class="note">Fitur baca otomatis pakai AI (atau OCR lokal kalau di luar Claude). Kalau upload lebih dari 1 foto, angkanya dijumlah dari semua foto yang berhasil kebaca. Kalau gagal / meleset, isi manual aja di bawah &mdash; tetap dicek dulu sebelum dibuat laporan.</p>
 
     <div class="two-col">
       <div>
@@ -473,7 +530,7 @@ const state = {
   nominal: 0,
   admin: 0,
   namaTeknisi: '',
-  buktiTfFile: null,
+  buktiTfFiles: [],
   ktpFile: null,
 };
 
@@ -556,6 +613,37 @@ function handleFileInput(inputEl, previewEl, onSet) {
   });
 }
 
+function renderBuktiTfGallery() {
+  const box = $('buktiTfGallery');
+  box.innerHTML = '';
+  state.buktiTfFiles.forEach((file, idx) => {
+    const div = document.createElement('div');
+    div.className = 'thumb';
+    const img = document.createElement('img');
+    img.src = URL.createObjectURL(file);
+    const remove = document.createElement('div');
+    remove.className = 'remove';
+    remove.textContent = '✕';
+    remove.onclick = () => {
+      state.buktiTfFiles.splice(idx, 1);
+      renderBuktiTfGallery();
+    };
+    div.appendChild(img);
+    div.appendChild(remove);
+    box.appendChild(div);
+  });
+}
+
+function handleBuktiTfInput(inputEl) {
+  inputEl.addEventListener('change', () => {
+    const files = Array.from(inputEl.files || []);
+    if (!files.length) return;
+    state.buktiTfFiles = state.buktiTfFiles.concat(files);
+    renderBuktiTfGallery();
+    inputEl.value = ''; // reset supaya bisa pilih ulang / tambah lagi
+  });
+}
+
 /* ===================== OCR VIA CLAUDE VISION (best-effort) ===================== */
 /* Layer 1: Claude vision (only works when opened through Claude) */
 async function tryClaudeVision(file) {
@@ -623,7 +711,7 @@ async function tryTesseractOcr(file) {
 }
 
 async function bacaOtomatis() {
-  if (!state.buktiTfFile) {
+  if (!state.buktiTfFiles.length) {
     toast('Upload foto bukti transfer dulu ya', true);
     return;
   }
@@ -631,33 +719,46 @@ async function bacaOtomatis() {
   const originalText = btn.textContent;
   btn.disabled = true;
 
-  let result = null;
+  let totalNominal = 0;
+  let totalAdmin = 0;
+  let successCount = 0;
+  const sources = new Set();
 
-  btn.textContent = 'Mencoba baca via Claude...';
-  try {
-    result = await tryClaudeVision(state.buktiTfFile);
-  } catch (err) {
-    console.warn('Claude vision gagal, coba OCR lokal:', err.message);
-  }
-
-  if (!result) {
-    btn.textContent = 'Membaca via OCR lokal (bisa 10-20 detik)...';
+  for (let i = 0; i < state.buktiTfFiles.length; i++) {
+    const file = state.buktiTfFiles[i];
+    btn.textContent = `Membaca foto ${i + 1}/${state.buktiTfFiles.length} via Claude...`;
+    let result = null;
     try {
-      result = await tryTesseractOcr(state.buktiTfFile);
+      result = await tryClaudeVision(file);
     } catch (err) {
-      console.error('OCR lokal gagal:', err);
+      console.warn('Claude vision gagal untuk foto ' + (i + 1) + ':', err.message);
+    }
+    if (!result) {
+      btn.textContent = `Membaca foto ${i + 1}/${state.buktiTfFiles.length} via OCR lokal...`;
+      try {
+        result = await tryTesseractOcr(file);
+      } catch (err) {
+        console.error('OCR lokal gagal untuk foto ' + (i + 1) + ':', err);
+      }
+    }
+    if (result) {
+      totalNominal += Number(result.nominal) || 0;
+      totalAdmin += Number(result.admin) || 0;
+      successCount++;
+      sources.add(result.source);
     }
   }
 
-  if (result) {
-    state.nominal = result.nominal;
-    state.admin = result.admin;
+  if (successCount > 0) {
+    state.nominal = totalNominal;
+    state.admin = totalAdmin;
     $('nominalInput').value = state.nominal;
     $('adminInput').value = state.admin;
     updateTotals();
-    toast(`Berhasil dibaca otomatis (${result.source}). Cek lagi angkanya sebelum lanjut ya.`);
+    const via = Array.from(sources).join(' + ');
+    toast(`Berhasil dibaca ${successCount}/${state.buktiTfFiles.length} foto (${via}). Cek lagi angkanya sebelum lanjut ya.`);
   } else {
-    toast('Gagal baca otomatis dari kedua metode, isi manual aja ya. Pastikan foto jelas & terang.', true);
+    toast('Gagal baca otomatis dari semua foto, isi manual aja ya. Pastikan foto jelas & terang.', true);
   }
 
   btn.textContent = originalText;
@@ -674,7 +775,7 @@ function validate() {
   const jenisPekerjaanText = state.jenisPekerjaanKey === 'others' ? state.jenisPekerjaanCustom.trim() : JENIS_PEKERJAAN_PRESETS[state.jenisPekerjaanKey];
   if (!jenisPekerjaanText) errs.push('Jenis pekerjaan belum diisi');
   if (!state.keperluan.trim()) errs.push('Untuk keperluan belum diisi');
-  if (!state.buktiTfFile) errs.push('Foto bukti transfer belum diupload');
+  if (!state.buktiTfFiles.length) errs.push('Foto bukti transfer belum diupload');
   if (!state.nominal || Number(state.nominal) <= 0) errs.push('Nominal belum diisi / masih 0');
   if (!state.noKtp) {
     if (!state.namaTeknisi.trim()) errs.push('Nama teknisi belum diisi');
@@ -749,7 +850,10 @@ async function buildWordAttachment(meta) {
   const zip = new JSZip();
 
   const images = [];
-  if (state.buktiTfFile) images.push({ file: state.buktiTfFile, label: 'Bukti Transfer / Pembayaran' });
+  (meta.buktiTfFiles || []).forEach((file, idx) => {
+    const label = meta.buktiTfFiles.length > 1 ? `Bukti Transfer / Pembayaran ${idx + 1}` : 'Bukti Transfer / Pembayaran';
+    images.push({ file, label });
+  });
   if (meta.needKtp && state.ktpFile) images.push({ file: state.ktpFile, label: 'Foto KTP Teknisi' });
 
   const wordFolder = zip.folder('word');
@@ -825,6 +929,66 @@ ${body}
   });
 }
 
+/* ===================== KONFIGURASI UPLOAD KE DRIVE (Apps Script Web App) ===================== */
+// URL default ditanam langsung di kode supaya jalan otomatis di HP/browser manapun
+// tanpa perlu setting ulang. Panel ⚙ tetap bisa dipakai buat override kalau
+// suatu saat mau ganti folder tujuan / Apps Script yang berbeda.
+const DEFAULT_APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzBpgWelhxH6DfLPGRSpLUjUrMSrsjHYitDRnKoJUuFsqpaiphJKriJqJ-wqN8zpqCN/exec';
+const CFG_KEYS = { appsScriptUrl: 'bpu_apps_script_url' };
+function getCfg(key, fallback) {
+  try { return localStorage.getItem(key) || fallback; } catch (e) { return fallback; }
+}
+function setCfg(key, val) {
+  try { localStorage.setItem(key, val); } catch (e) { /* ignore */ }
+}
+
+function toggleConfig() {
+  $('configPanel').classList.toggle('show');
+}
+
+function saveConfig() {
+  const url = $('cfgAppsScriptUrl').value.trim();
+  setCfg(CFG_KEYS.appsScriptUrl, url);
+  $('cfgSavedMsg').textContent = 'Tersimpan ✓';
+  setTimeout(() => { $('cfgSavedMsg').textContent = ''; }, 2000);
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result.split(',')[1]);
+    r.onerror = () => reject(new Error('Gagal encode file'));
+    r.readAsDataURL(blob);
+  });
+}
+
+// Upload ke Drive lewat Apps Script Web App. Gagal diam-diam (non-blocking) -
+// file lokal tetap sudah terdownload sebagai fallback, jadi laporan tidak hilang.
+async function uploadToDriveIfConfigured(files) {
+  const url = getCfg(CFG_KEYS.appsScriptUrl, DEFAULT_APPS_SCRIPT_URL);
+  if (!url) return { skipped: true };
+
+  try {
+    const payloadFiles = [];
+    for (const f of files) {
+      const base64 = await blobToBase64(f.blob);
+      payloadFiles.push({ filename: f.filename, mimeType: f.blob.type, base64 });
+    }
+    // Content-Type sengaja dibiarkan default (text/plain) supaya browser tidak
+    // mengirim CORS preflight OPTIONS, yang tidak didukung Apps Script Web App.
+    const res = await fetch(url, {
+      method: 'POST',
+      body: JSON.stringify({ files: payloadFiles }),
+    });
+    const json = await res.json();
+    if (!json.ok) throw new Error(json.error || 'Upload gagal');
+    return { skipped: false, ok: true };
+  } catch (err) {
+    console.error('Upload ke Drive gagal:', err);
+    return { skipped: false, ok: false, error: err.message };
+  }
+}
+
 /* ===================== EXCEL GENERATION ===================== */
 function base64ToArrayBuffer(base64) {
   const binary = atob(base64);
@@ -892,10 +1056,23 @@ async function generateLaporan() {
       total: total,
       terbilang: terbilangRupiah(total),
       catatan: state.catatan.trim(),
+      buktiTfFiles: state.buktiTfFiles,
     });
     downloadBlob(wordBlob, `Lampiran_${safeSite}_${state.tanggal}.docx`);
 
     toast('Laporan berhasil dibuat & diunduh! (2 file: xlsx form BPU + Word lampiran foto)');
+
+    const uploadResult = await uploadToDriveIfConfigured([
+      { blob, filename: fileName },
+      { blob: wordBlob, filename: `Lampiran_${safeSite}_${state.tanggal}.docx` },
+    ]);
+    if (uploadResult.skipped) {
+      // Drive belum di-setup, tidak apa-apa, file lokal sudah cukup.
+    } else if (uploadResult.ok) {
+      toast('Berhasil juga diupload ke Google Drive ✓');
+    } else {
+      toast('File sudah tersimpan di HP, tapi gagal upload ke Drive: ' + uploadResult.error, true);
+    }
   } catch (err) {
     console.error(err);
     toast('Gagal membuat file: ' + err.message, true);
@@ -919,6 +1096,10 @@ function downloadBlob(blob, fileName) {
 /* ===================== INIT ===================== */
 function init() {
   renderSiteOptions('');
+
+  $('btnConfigToggle').addEventListener('click', toggleConfig);
+  $('btnSaveConfig').addEventListener('click', saveConfig);
+  $('cfgAppsScriptUrl').value = getCfg(CFG_KEYS.appsScriptUrl, DEFAULT_APPS_SCRIPT_URL);
 
   $('siteInput').addEventListener('input', (e) => renderSiteOptions(e.target.value));
   $('siteInput').addEventListener('focus', (e) => renderSiteOptions(e.target.value));
@@ -948,7 +1129,7 @@ function init() {
 
   $('namaTeknisiInput').addEventListener('input', e => state.namaTeknisi = e.target.value);
 
-  handleFileInput($('buktiTfInput'), $('buktiTfPreview'), f => state.buktiTfFile = f);
+  handleBuktiTfInput($('buktiTfInput'));
   handleFileInput($('ktpInput'), $('ktpPreview'), f => state.ktpFile = f);
 
   $('btnBacaOtomatis').addEventListener('click', bacaOtomatis);
