@@ -346,8 +346,18 @@ img.preview {
       </div>
     </div>
 
-    <label for="namaInput">Nama Pemohon</label>
-    <input type="text" id="namaInput" placeholder="Nama yang mengajukan dana">
+    <label for="namaSelect">Nama Pemohon</label>
+    <select id="namaSelect">
+      <option value="Brilliant Nicolas">Brilliant Nicolas</option>
+      <option value="Yakobus Pramadya">Yakobus Pramadya</option>
+      <option value="Nathanael">Nathanael</option>
+      <option value="Yordan Giford">Yordan Giford</option>
+      <option value="__lainnya__">Lainnya...</option>
+    </select>
+    <div id="namaCustomWrap" style="display:none;">
+      <label for="namaCustomInput">Ketik nama pemohon</label>
+      <input type="text" id="namaCustomInput" placeholder="Nama yang mengajukan dana">
+    </div>
 
     <label for="jenisPekerjaanSelect">Jenis Pekerjaan</label>
     <select id="jenisPekerjaanSelect">
@@ -360,8 +370,17 @@ img.preview {
       <input type="text" id="jenisPekerjaanCustomInput" placeholder="mis. Instalasi baru">
     </div>
 
-    <label for="keperluanInput">Untuk Keperluan</label>
-    <input type="text" id="keperluanInput" placeholder="mis. Biaya bantuan perbaikan genset">
+    <label for="keperluanSelect">Untuk Keperluan</label>
+    <select id="keperluanSelect">
+      <option value="maintenance">Biaya Bantuan Maintenance</option>
+      <option value="token">Biaya Pembelian Token Listrik</option>
+      <option value="bbm">Biaya Pembelian BBM Genset</option>
+      <option value="lainnya">Lainnya (isi manual)</option>
+    </select>
+    <div id="keperluanCustomWrap" style="display:none;">
+      <label for="keperluanCustomInput">Jelaskan keperluannya</label>
+      <input type="text" id="keperluanCustomInput" placeholder="mis. Biaya bantuan maintenance 5 lokasi">
+    </div>
     <p class="hint">Ini yang ditulis di baris "Untuk keperluan" pada form BPU.</p>
 
     <label style="display:flex; align-items:center; gap:8px; margin-top:14px; cursor:pointer;">
@@ -403,12 +422,8 @@ img.preview {
   </div>
 
   <div class="card" id="ktpSection">
-    <h2><span class="num">3</span>Teknisi</h2>
+    <h2><span class="num">3</span>Foto KTP</h2>
     <p id="ktpHint">Sesuai centang di atas, foto KTP teknisi tidak diperlukan untuk laporan ini.</p>
-
-    <label for="namaTeknisiInput">Nama Teknisi</label>
-    <input type="text" id="namaTeknisiInput" placeholder="Nama teknisi yang mengerjakan">
-    <p class="hint">Cuma buat penamaan file foto KTP, tidak ditulis di form BPU.</p>
 
     <label>Upload foto KTP teknisi</label>
     <div class="file-row">
@@ -516,23 +531,86 @@ const JENIS_PEKERJAAN_PRESETS = {
   others: ''
 };
 
+/* ===================== UNTUK KEPERLUAN PRESETS ===================== */
+const KEPERLUAN_LABELS = {
+  maintenance: 'Biaya Bantuan Maintenance',
+  token: 'Biaya Pembelian Token Listrik',
+  bbm: 'Biaya Pembelian BBM Genset',
+};
+
 /* ===================== STATE ===================== */
 const state = {
   site: '',
   wo: '',
   tanggal: '',
   nama: '',
+  namaCustom: '',
   jenisPekerjaanKey: 'maintenance',
   jenisPekerjaanCustom: '',
-  keperluan: '',
+  keperluanKey: 'maintenance',
+  keperluanCustom: '',
   noKtp: false,
   catatan: '',
   nominal: 0,
   admin: 0,
-  namaTeknisi: '',
   buktiTfFiles: [],
   ktpFile: null,
 };
+
+/* ===================== AUTO-SAVE DRAFT (biar gak ilang kalau ke-refresh) =====================
+   Cuma nyimpen field teks/angka, BUKAN file foto (KTP & bukti TF gak pernah
+   disimpan di manapun, sesuai kesepakatan privasi dari awal). Jadi kalau halaman
+   ke-refresh, foto yang udah dipilih tetap harus dipilih ulang, tapi semua
+   isian teks aman. */
+const DRAFT_KEY = 'bpu_draft_v1';
+const DRAFT_FIELDS = [
+  'site', 'wo', 'tanggal', 'nama', 'namaCustom',
+  'jenisPekerjaanKey', 'jenisPekerjaanCustom',
+  'keperluanKey', 'keperluanCustom',
+  'noKtp', 'catatan', 'nominal', 'admin',
+];
+
+function saveDraft() {
+  try {
+    const draft = {};
+    DRAFT_FIELDS.forEach(k => draft[k] = state[k]);
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+  } catch (e) { /* ignore, gak fatal kalau gagal save draft */ }
+}
+
+function clearDraft() {
+  try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* ignore */ }
+}
+
+function restoreDraft() {
+  let draft;
+  try {
+    const raw = localStorage.getItem(DRAFT_KEY);
+    if (!raw) return;
+    draft = JSON.parse(raw);
+  } catch (e) { return; }
+
+  DRAFT_FIELDS.forEach(k => { if (draft[k] !== undefined) state[k] = draft[k]; });
+
+  if (state.site) $('siteInput').value = state.site;
+  $('woInput').value = state.wo || '';
+  $('tanggalInput').value = state.tanggal || '';
+  $('namaSelect').value = state.nama || 'Brilliant Nicolas';
+  $('namaCustomWrap').style.display = state.nama === '__lainnya__' ? '' : 'none';
+  $('namaCustomInput').value = state.namaCustom || '';
+  $('jenisPekerjaanSelect').value = state.jenisPekerjaanKey || 'maintenance';
+  $('jenisPekerjaanCustomWrap').style.display = state.jenisPekerjaanKey === 'others' ? '' : 'none';
+  $('jenisPekerjaanCustomInput').value = state.jenisPekerjaanCustom || '';
+  $('keperluanSelect').value = state.keperluanKey || 'maintenance';
+  $('keperluanCustomWrap').style.display = state.keperluanKey === 'lainnya' ? '' : 'none';
+  $('keperluanCustomInput').value = state.keperluanCustom || '';
+  $('noKtpCheckbox').checked = !!state.noKtp;
+  $('catatanInput').value = state.catatan || '';
+  $('nominalInput').value = state.nominal || '';
+  $('adminInput').value = state.admin || '';
+
+  toast('Draft sebelumnya dipulihkan (foto perlu dipilih ulang).');
+}
 
 /* ===================== UI HELPERS ===================== */
 function $(id) { return document.getElementById(id); }
@@ -573,6 +651,7 @@ function renderSiteOptions(filter) {
       state.site = s;
       $('siteInput').value = s;
       box.classList.remove('open');
+      saveDraft();
     };
     box.appendChild(div);
   });
@@ -586,6 +665,7 @@ function renderSiteOptions(filter) {
       $('siteInput').value = added;
       box.classList.remove('open');
       toast('Site baru ditambahkan: ' + added);
+      saveDraft();
     };
     box.appendChild(div);
   }
@@ -650,11 +730,12 @@ async function tryClaudeVision(file) {
   const base64 = await fileToBase64(file);
   const mediaType = file.type || 'image/jpeg';
   const prompt = `Ini foto bukti transfer bank atau bukti pembelian token listrik PLN prabayar. Baca dan kembalikan HANYA JSON tanpa teks lain, format persis:
-{"jenis":"transfer" atau "token","nominal":angka,"admin":angka,"catatan":"..."}
+{"jenis":"transfer" atau "token","nominal":angka,"admin":angka,"tanggal":"YYYY-MM-DD atau null","catatan":"..."}
 Aturan:
 - Jika ini struk transfer bank biasa (m-Transfer dsb): "nominal" = NOMINAL TRANSFER, "admin" = BIAYA/biaya admin transfer (0 jika tidak ada).
 - Jika ini struk pembelian token listrik PLN prabayar: "nominal" = RP STROOM/TOKEN, "admin" = ADMIN BANK (0 jika tidak ada). Jangan pakai RP BAYAR sebagai nominal.
 - "nominal" dan "admin" harus angka murni tanpa titik/koma/Rp.
+- "tanggal" = tanggal transaksi yang tertera di struk (biasanya di baris atas dekat "BERHASIL" atau nama transaksi), format aslinya DD/MM/YYYY, konversi ke YYYY-MM-DD. Kalau tidak ada/tidak jelas, isi null.
 - Jika foto tidak jelas/tidak bisa dibaca, set nominal dan admin ke null dan jelaskan di "catatan".`;
 
   const response = await fetch('https://api.anthropic.com/v1/messages', {
@@ -678,7 +759,13 @@ Aturan:
   const clean = text.replace(/```json|```/g, '').trim();
   const parsed = JSON.parse(clean);
   if (parsed.nominal == null) return null;
-  return { nominal: parsed.nominal, admin: parsed.admin || 0, source: 'Claude' };
+  return {
+    nominal: parsed.nominal,
+    admin: parsed.admin || 0,
+    jenis: parsed.jenis || null,
+    tanggal: /^\d{4}-\d{2}-\d{2}$/.test(parsed.tanggal || '') ? parsed.tanggal : null,
+    source: 'Claude',
+  };
 }
 
 /* Layer 2: client-side OCR via Tesseract.js (works anywhere, incl. GitHub Pages, no API needed) */
@@ -691,11 +778,23 @@ function parseIndoAmount(raw) {
   return isNaN(n) ? null : n;
 }
 
+// Cari tanggal format DD/MM/YYYY di teks hasil OCR, ubah ke YYYY-MM-DD
+function extractTanggalFromText(text) {
+  const m = text.match(/\b(\d{2})\/(\d{2})\/(\d{4})\b/);
+  if (!m) return null;
+  const [, dd, mm, yyyy] = m;
+  const monthNum = parseInt(mm, 10);
+  if (monthNum < 1 || monthNum > 12) return null;
+  return `${yyyy}-${mm}-${dd}`;
+}
+
 async function tryTesseractOcr(file) {
   const { data } = await Tesseract.recognize(file, 'eng');
-  const upper = (data.text || '').toUpperCase();
-  let nominal = null, admin = null;
+  const rawText = data.text || '';
+  const upper = rawText.toUpperCase();
+  let nominal = null, admin = null, jenis = 'transfer';
   if (/STROOM|TOKEN|PRABAYAR/.test(upper)) {
+    jenis = 'token';
     const m1 = upper.match(/STROOM\s*\/?\s*TOKEN[^0-9]{0,15}([0-9.,]{4,})/);
     const m2 = upper.match(/ADMIN\s*BANK[^0-9]{0,15}([0-9.,]{2,})/);
     if (m1) nominal = parseIndoAmount(m1[1]);
@@ -707,7 +806,7 @@ async function tryTesseractOcr(file) {
     if (m2) admin = parseIndoAmount(m2[1]);
   }
   if (nominal == null) return null;
-  return { nominal, admin: admin || 0, source: 'OCR lokal' };
+  return { nominal, admin: admin || 0, jenis, tanggal: extractTanggalFromText(rawText), source: 'OCR lokal' };
 }
 
 async function bacaOtomatis() {
@@ -722,6 +821,9 @@ async function bacaOtomatis() {
   let totalNominal = 0;
   let totalAdmin = 0;
   let successCount = 0;
+  let detectedTanggal = null;
+  let detectedToken = false;
+  let detectedTransfer = false;
   const sources = new Set();
 
   for (let i = 0; i < state.buktiTfFiles.length; i++) {
@@ -746,6 +848,9 @@ async function bacaOtomatis() {
       totalAdmin += Number(result.admin) || 0;
       successCount++;
       sources.add(result.source);
+      if (!detectedTanggal && result.tanggal) detectedTanggal = result.tanggal;
+      if (result.jenis === 'token') detectedToken = true;
+      if (result.jenis === 'transfer') detectedTransfer = true;
     }
   }
 
@@ -755,8 +860,31 @@ async function bacaOtomatis() {
     $('nominalInput').value = state.nominal;
     $('adminInput').value = state.admin;
     updateTotals();
+
+    const autoNotes = [];
+
+    // Tanggal transaksi di struk = tanggal kegiatan (bukan tanggal buat laporan)
+    if (detectedTanggal) {
+      state.tanggal = detectedTanggal;
+      $('tanggalInput').value = detectedTanggal;
+      autoNotes.push('Tanggal Kegiatan');
+    }
+
+    // Kalau kedeteksi token listrik -> auto-set Keperluan & centang "gak perlu KTP".
+    // Kalau transfer biasa, sengaja dibiarkan (bisa Maintenance atau BBM Genset, gak bisa ditebak).
+    if (detectedToken && !detectedTransfer) {
+      state.keperluanKey = 'token';
+      $('keperluanSelect').value = 'token';
+      $('keperluanCustomWrap').style.display = 'none';
+      state.noKtp = true;
+      $('noKtpCheckbox').checked = true;
+      refreshKtpVisibility();
+      autoNotes.push('Untuk Keperluan', 'centang gak perlu KTP');
+    }
+
     const via = Array.from(sources).join(' + ');
-    toast(`Berhasil dibaca ${successCount}/${state.buktiTfFiles.length} foto (${via}). Cek lagi angkanya sebelum lanjut ya.`);
+    const extra = autoNotes.length ? ` Otomatis keisi juga: ${autoNotes.join(', ')}.` : '';
+    toast(`Berhasil dibaca ${successCount}/${state.buktiTfFiles.length} foto (${via}).${extra} Cek lagi sebelum lanjut ya.`);
   } else {
     toast('Gagal baca otomatis dari semua foto, isi manual aja ya. Pastikan foto jelas & terang.', true);
   }
@@ -766,19 +894,25 @@ async function bacaOtomatis() {
 }
 
 /* ===================== VALIDATION ===================== */
+function resolvedNama() {
+  return state.nama === '__lainnya__' ? state.namaCustom.trim() : state.nama;
+}
+function resolvedKeperluan() {
+  return state.keperluanKey === 'lainnya' ? state.keperluanCustom.trim() : KEPERLUAN_LABELS[state.keperluanKey];
+}
+
 function validate() {
   const errs = [];
   if (!state.site) errs.push('Site belum dipilih');
   if (!state.wo.trim()) errs.push('WO belum diisi');
   if (!state.tanggal) errs.push('Tanggal kegiatan belum diisi');
-  if (!state.nama.trim()) errs.push('Nama pemohon belum diisi');
+  if (!resolvedNama()) errs.push('Nama pemohon belum diisi');
   const jenisPekerjaanText = state.jenisPekerjaanKey === 'others' ? state.jenisPekerjaanCustom.trim() : JENIS_PEKERJAAN_PRESETS[state.jenisPekerjaanKey];
   if (!jenisPekerjaanText) errs.push('Jenis pekerjaan belum diisi');
-  if (!state.keperluan.trim()) errs.push('Untuk keperluan belum diisi');
+  if (!resolvedKeperluan()) errs.push('Untuk keperluan belum diisi');
   if (!state.buktiTfFiles.length) errs.push('Foto bukti transfer belum diupload');
   if (!state.nominal || Number(state.nominal) <= 0) errs.push('Nominal belum diisi / masih 0');
   if (!state.noKtp) {
-    if (!state.namaTeknisi.trim()) errs.push('Nama teknisi belum diisi');
     if (!state.ktpFile) errs.push('Foto KTP teknisi belum diupload');
   }
   return errs;
@@ -900,7 +1034,6 @@ async function buildWordAttachment(meta) {
   body += fieldParagraph('Nama Pemohon', meta.nama);
   body += fieldParagraph('Jenis Pekerjaan', meta.jenisPekerjaan);
   body += fieldParagraph('Untuk Keperluan', meta.keperluan);
-  if (meta.needKtp) body += fieldParagraph('Nama Teknisi', meta.namaTeknisi);
   body += fieldParagraph('Total Dikeluarkan', 'Rp ' + formatRupiah(meta.total) + ' (' + meta.terbilang + ')');
   if (meta.catatan) {
     body += headingParagraph('Catatan Tambahan');
@@ -962,8 +1095,10 @@ function blobToBase64(blob) {
   });
 }
 
-// Upload ke Drive lewat Apps Script Web App. Gagal diam-diam (non-blocking) -
-// file lokal tetap sudah terdownload sebagai fallback, jadi laporan tidak hilang.
+// Upload ke Drive lewat Apps Script Web App. Pakai mode 'no-cors' karena browser
+// suka blokir baca respons Apps Script dari domain lain (GitHub Pages dsb).
+// Konsekuensinya: kita gak bisa baca hasil suksesnya secara pasti dari sini,
+// tapi request-nya tetap terkirim & diproses di server Google.
 async function uploadToDriveIfConfigured(files) {
   const url = getCfg(CFG_KEYS.appsScriptUrl, DEFAULT_APPS_SCRIPT_URL);
   if (!url) return { skipped: true };
@@ -974,17 +1109,16 @@ async function uploadToDriveIfConfigured(files) {
       const base64 = await blobToBase64(f.blob);
       payloadFiles.push({ filename: f.filename, mimeType: f.blob.type, base64 });
     }
-    // Content-Type sengaja dibiarkan default (text/plain) supaya browser tidak
-    // mengirim CORS preflight OPTIONS, yang tidak didukung Apps Script Web App.
-    const res = await fetch(url, {
+    await fetch(url, {
       method: 'POST',
+      mode: 'no-cors',
       body: JSON.stringify({ files: payloadFiles }),
     });
-    const json = await res.json();
-    if (!json.ok) throw new Error(json.error || 'Upload gagal');
-    return { skipped: false, ok: true };
+    // no-cors = respons "opaque", gak bisa dibaca isinya. Request yang gak
+    // throw error dianggap kemungkinan besar terkirim & berhasil diproses.
+    return { skipped: false, ok: true, unconfirmed: true };
   } catch (err) {
-    console.error('Upload ke Drive gagal:', err);
+    console.error('Upload ke Drive gagal (network-level):', err);
     return { skipped: false, ok: false, error: err.message };
   }
 }
@@ -1015,14 +1149,15 @@ async function generateLaporan() {
 
   try {
     const jenisPekerjaanText = state.jenisPekerjaanKey === 'others' ? state.jenisPekerjaanCustom.trim() : JENIS_PEKERJAAN_PRESETS[state.jenisPekerjaanKey];
-    const keperluanText = state.keperluan.trim();
+    const keperluanText = resolvedKeperluan();
+    const namaText = resolvedNama();
     const total = (Number(state.nominal) || 0) + (Number(state.admin) || 0);
 
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(base64ToArrayBuffer(TEMPLATE_B64));
     const ws = wb.getWorksheet('FORM BPU');
 
-    ws.getCell('J7').value = state.nama.trim();
+    ws.getCell('J7').value = namaText;
     ws.getCell('J9').value = state.site;
     ws.getCell('J11').value = jenisPekerjaanText;
     ws.getCell('AF7').value = formatTanggalPanjang(state.tanggal);
@@ -1035,7 +1170,7 @@ async function generateLaporan() {
 
     ws.getCell('H31').value = terbilangRupiah(total);
     ws.getCell('F33').value = new Date(); // tanggal laporan dibuat (hari ini), bukan tanggal kegiatan
-    ws.getCell('AC40').value = state.nama.trim();
+    ws.getCell('AC40').value = namaText;
 
     const buf = await wb.xlsx.writeBuffer();
     const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
@@ -1048,10 +1183,9 @@ async function generateLaporan() {
       site: state.site,
       wo: state.wo.trim(),
       tanggalKegiatan: formatTanggalPanjang(state.tanggal),
-      nama: state.nama.trim(),
+      nama: namaText,
       jenisPekerjaan: jenisPekerjaanText,
       keperluan: keperluanText,
-      namaTeknisi: state.namaTeknisi.trim(),
       needKtp: !state.noKtp,
       total: total,
       terbilang: terbilangRupiah(total),
@@ -1059,6 +1193,7 @@ async function generateLaporan() {
       buktiTfFiles: state.buktiTfFiles,
     });
     downloadBlob(wordBlob, `Lampiran_${safeSite}_${state.tanggal}.docx`);
+    clearDraft();
 
     toast('Laporan berhasil dibuat & diunduh! (2 file: xlsx form BPU + Word lampiran foto)');
 
@@ -1069,7 +1204,7 @@ async function generateLaporan() {
     if (uploadResult.skipped) {
       // Drive belum di-setup, tidak apa-apa, file lokal sudah cukup.
     } else if (uploadResult.ok) {
-      toast('Berhasil juga diupload ke Google Drive ✓');
+      toast('File lokal sudah kedownload. Sedang dikirim ke Drive juga — cek folder Form BPU sebentar lagi untuk pastikan.');
     } else {
       toast('File sudah tersimpan di HP, tapi gagal upload ke Drive: ' + uploadResult.error, true);
     }
@@ -1107,27 +1242,39 @@ function init() {
     if (!e.target.closest('.autocomplete')) $('siteOptions').classList.remove('open');
   });
 
-  $('woInput').addEventListener('input', e => state.wo = e.target.value);
-  $('tanggalInput').addEventListener('input', e => state.tanggal = e.target.value);
-  $('namaInput').addEventListener('input', e => state.nama = e.target.value);
+  $('woInput').addEventListener('input', e => { state.wo = e.target.value; saveDraft(); });
+  $('tanggalInput').addEventListener('input', e => { state.tanggal = e.target.value; saveDraft(); });
+
+  $('namaSelect').addEventListener('change', e => {
+    state.nama = e.target.value;
+    $('namaCustomWrap').style.display = state.nama === '__lainnya__' ? '' : 'none';
+    saveDraft();
+  });
+  $('namaCustomInput').addEventListener('input', e => { state.namaCustom = e.target.value; saveDraft(); });
 
   $('jenisPekerjaanSelect').addEventListener('change', e => {
     state.jenisPekerjaanKey = e.target.value;
     $('jenisPekerjaanCustomWrap').style.display = state.jenisPekerjaanKey === 'others' ? '' : 'none';
+    saveDraft();
   });
-  $('jenisPekerjaanCustomInput').addEventListener('input', e => state.jenisPekerjaanCustom = e.target.value);
+  $('jenisPekerjaanCustomInput').addEventListener('input', e => { state.jenisPekerjaanCustom = e.target.value; saveDraft(); });
 
-  $('keperluanInput').addEventListener('input', e => state.keperluan = e.target.value);
+  $('keperluanSelect').addEventListener('change', e => {
+    state.keperluanKey = e.target.value;
+    $('keperluanCustomWrap').style.display = state.keperluanKey === 'lainnya' ? '' : 'none';
+    saveDraft();
+  });
+  $('keperluanCustomInput').addEventListener('input', e => { state.keperluanCustom = e.target.value; saveDraft(); });
+
   $('noKtpCheckbox').addEventListener('change', e => {
     state.noKtp = e.target.checked;
     refreshKtpVisibility();
+    saveDraft();
   });
-  $('catatanInput').addEventListener('input', e => state.catatan = e.target.value);
+  $('catatanInput').addEventListener('input', e => { state.catatan = e.target.value; saveDraft(); });
 
-  $('nominalInput').addEventListener('input', e => { state.nominal = e.target.value; updateTotals(); });
-  $('adminInput').addEventListener('input', e => { state.admin = e.target.value; updateTotals(); });
-
-  $('namaTeknisiInput').addEventListener('input', e => state.namaTeknisi = e.target.value);
+  $('nominalInput').addEventListener('input', e => { state.nominal = e.target.value; updateTotals(); saveDraft(); });
+  $('adminInput').addEventListener('input', e => { state.admin = e.target.value; updateTotals(); saveDraft(); });
 
   handleBuktiTfInput($('buktiTfInput'));
   handleFileInput($('ktpInput'), $('ktpPreview'), f => state.ktpFile = f);
@@ -1135,6 +1282,7 @@ function init() {
   $('btnBacaOtomatis').addEventListener('click', bacaOtomatis);
   $('btnGenerate').addEventListener('click', generateLaporan);
 
+  restoreDraft();
   refreshKtpVisibility();
   updateTotals();
 }
