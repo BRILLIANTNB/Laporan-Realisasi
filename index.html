@@ -1217,6 +1217,13 @@ async function generateLaporan() {
     ws.getCell('AB15').value = Number(state.nominal) || 0;
     ws.getCell('K16').value = 'Admin tf';
     ws.getCell('AB16').value = Number(state.admin) || 0;
+    // AB22/D29 adalah formula (SUM & referensi). Set cached result-nya juga
+    // secara eksplisit, supaya nilainya langsung benar walau app yang buka
+    // filenya gak auto-recalculate formula.
+    ws.getCell('AB22').value = { formula: 'SUM(AB15:AB19)', result: total };
+    ws.getCell('AB22').numFmt = '#,##0';
+    ws.getCell('D29').value = { formula: 'AB22', result: total };
+    ws.getCell('D29').numFmt = '#,##0';
 
     ws.getCell('H31').value = terbilangRupiah(total);
     ws.getCell('F33').value = new Date(); // tanggal laporan dibuat (hari ini), bukan tanggal kegiatan
