@@ -126,6 +126,8 @@ input:focus, select:focus {
 .option:last-child { border-bottom: none; }
 .option:active, .option:hover { background: var(--accent-light); }
 .option.add-new { color: var(--accent); font-weight: 600; }
+.option .meta { display: block; font-size: 11.5px; color: var(--text-mute); margin-top: 2px; }
+.hint.warn { color: var(--err); font-weight: 600; }
 
 .file-row {
   display: flex;
@@ -364,7 +366,26 @@ img.preview {
   </div>
 
   <div class="card">
+    <h2>📋 Data WO <span style="font-weight:400; color:var(--text-mute); font-size:12px;">(dari Excel, opsional)</span></h2>
+    <div class="file-row">
+      <label class="file-btn">
+        📂 Upload Excel WO
+        <input type="file" id="woExcelInput" accept=".xlsx">
+      </label>
+    </div>
+    <p class="note" id="woDbStatus">Belum ada data WO. Upload Excel (.xlsx) berisi kolom WO, PELANGGAN, PEKERJAAN, TGL PEKERJAAN, TEKNISI.</p>
+    <p class="hint">Tiap upload Excel baru, daftar WO lama otomatis diganti. Daftar site tidak ikut terhapus.</p>
+  </div>
+
+  <div class="card">
     <h2><span class="num">1</span>Data Kegiatan</h2>
+
+    <label for="woInput">No. WO</label>
+    <div class="autocomplete">
+      <input type="text" id="woInput" placeholder="Pilih dari daftar WO / ketik manual" autocomplete="off">
+      <div class="option-list" id="woOptions"></div>
+    </div>
+    <p class="hint">Pilih WO dari daftar untuk mengisi Site, Tanggal, Nama Pemohon & Jenis Pekerjaan otomatis.</p>
 
     <label for="siteInput">Site</label>
     <div class="autocomplete">
@@ -372,17 +393,10 @@ img.preview {
       <div class="option-list" id="siteOptions"></div>
     </div>
     <p class="hint">Ketik untuk cari. Kalau belum ada di daftar, ketik nama barunya lalu pilih "+ Tambah site baru".</p>
+    <p class="hint warn" id="siteWoHint" style="display:none;"></p>
 
-    <div class="two-col">
-      <div>
-        <label for="woInput">No. WO</label>
-        <input type="text" id="woInput" placeholder="mis. 0978">
-      </div>
-      <div>
-        <label for="tanggalInput">Tanggal Kegiatan</label>
-        <input type="date" id="tanggalInput">
-      </div>
-    </div>
+    <label for="tanggalInput">Tanggal Kegiatan</label>
+    <input type="date" id="tanggalInput">
 
     <label for="namaSelect">Nama Pemohon</label>
     <select id="namaSelect">
@@ -587,6 +601,266 @@ const KEPERLUAN_LABELS = {
 };
 
 /* ===================== STATE ===================== */
+/* ===================== WO EXCEL LOGIC (pure functions) ===================== */
+const WO_MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, mei: 5, may: 5, jun: 6, jul: 7, agu: 8, agt: 8, aug: 8, sep: 9, okt: 10, oct: 10, nov: 11, des: 12, dec: 12 };
+
+function woPad(n) { return String(n).padStart(2, '0'); }
+function woIso(y, m, d) {
+  if (!(m >= 1 && m <= 12 && d >= 1 && d <= 31)) return null;
+  if (y < 100) y += 2000;
+  return `${y}-${woPad(m)}-${woPad(d)}`;
+}
+
+// Ambil nilai sebenarnya dari sel ExcelJS (formula, rich text, hyperlink, dll)
+function woCellValue(v) {
+  if (v == null) return '';
+  if (v instanceof Date) return v;
+  if (typeof v === 'object') {
+    if (v.richText) return v.richText.map(t => t.text).join('');
+    if ('result' in v) return woCellValue(v.result);
+    if ('text' in v) return String(v.text);
+    return '';
+  }
+  return v;
+}
+
+// Date object / serial Excel / teks ("Oct 7, 26", "07/10/2026", "2026-10-07") -> "YYYY-MM-DD"
+function woToIsoDate(raw) {
+  const v = woCellValue(raw);
+  if (v instanceof Date && !isNaN(v)) return woIso(v.getUTCFullYear(), v.getUTCMonth() + 1, v.getUTCDate());
+  if (typeof v === 'number' && v > 20000 && v < 80000) {
+    const d = new Date(Math.round((v - 25569) * 86400000));
+    return woIso(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+  }
+  if (typeof v !== 'string') return null;
+  const s = v.trim();
+  let m;
+  if ((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return woIso(+m[1], +m[2], +m[3]);
+  if ((m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/))) return woIso(+m[3], +m[2], +m[1]); // DD/MM/YYYY
+  if ((m = s.match(/^([A-Za-z]{3,})\.?\s+(\d{1,2}),?\s+(\d{2,4})$/))) { // Oct 7, 26
+    const mon = WO_MONTHS[m[1].slice(0, 3).toLowerCase()];
+    return mon ? woIso(+m[3], mon, +m[2]) : null;
+  }
+  if ((m = s.match(/^(\d{1,2})\s+([A-Za-z]{3,})\.?\s+(\d{2,4})$/))) { // 7 Oktober 2026
+    const mon = WO_MONTHS[m[2].slice(0, 3).toLowerCase()];
+    return mon ? woIso(+m[3], mon, +m[1]) : null;
+  }
+  return null;
+}
+
+function woText(raw) {
+  const v = woCellValue(raw);
+  if (v instanceof Date) return '';
+  if (typeof v === 'number') return Number.isInteger(v) ? String(v) : String(v);
+  return String(v == null ? '' : v).trim();
+}
+
+// Cari baris header (WO + PELANGGAN) dan petakan kolom
+function woFindColumns(ws) {
+  const maxScan = Math.min(ws.rowCount || 0, 25);
+  for (let r = 1; r <= maxScan; r++) {
+    const row = ws.getRow(r);
+    const cols = {};
+    for (let c = 1; c <= Math.max(ws.columnCount || 0, 15); c++) {
+      const t = woText(row.getCell(c).value).toUpperCase();
+      if (!t) continue;
+      if (/^(NO\.?\s*)?WO$/.test(t)) cols.wo = c;
+      else if (/PELANGGAN|CUSTOMER/.test(t)) cols.pelanggan = c;
+      else if (/TGL|TANGGAL/.test(t)) cols.tanggal = c;
+      else if (/PEKERJAAN/.test(t)) cols.pekerjaan = c;
+      else if (/SISTEM/.test(t)) cols.sistem = c;
+      else if (/TEKNISI/.test(t)) cols.teknisi = c;
+      else if (/UANG\s*MUKA/.test(t)) cols.uangMuka = c;
+    }
+    if (cols.wo && cols.pelanggan) return { headerRow: r, cols };
+  }
+  return null;
+}
+
+// Baca workbook ExcelJS -> { rows, error }
+function parseWoWorkbook(wb) {
+  for (const ws of wb.worksheets) {
+    const found = woFindColumns(ws);
+    if (!found) continue;
+    const { headerRow, cols } = found;
+    const rows = [];
+    for (let r = headerRow + 1; r <= ws.rowCount; r++) {
+      const row = ws.getRow(r);
+      const wo = woText(row.getCell(cols.wo).value);
+      if (!wo) continue;
+      rows.push({
+        wo,
+        pelanggan: woText(row.getCell(cols.pelanggan).value),
+        pekerjaan: cols.pekerjaan ? woText(row.getCell(cols.pekerjaan).value) : '',
+        sistem: cols.sistem ? woText(row.getCell(cols.sistem).value) : '',
+        tanggal: cols.tanggal ? woToIsoDate(row.getCell(cols.tanggal).value) : null,
+        teknisi: cols.teknisi ? woText(row.getCell(cols.teknisi).value) : '',
+        uangMuka: cols.uangMuka ? woText(row.getCell(cols.uangMuka).value) : '',
+      });
+    }
+    return { rows, error: rows.length ? null : 'Header ketemu tapi tidak ada baris data WO.' };
+  }
+  return { rows: [], error: 'Kolom "WO" dan "PELANGGAN" tidak ditemukan di Excel ini.' };
+}
+
+// Normalisasi nama site: buang prefix BKK/BKS, tanda baca, "NEGERI", dan perluas singkatan
+function woNormSite(s) {
+  let t = String(s || '').toUpperCase();
+  t = t.replace(/^\s*(BKK|BKS)\s*[-–:]*\s*/, '');
+  t = t.replace(/[^A-Z0-9]+/g, ' ');
+  t = ' ' + t.trim() + ' ';
+  [['SMPN', 'SMP NEGERI'], ['SMAN', 'SMA NEGERI'], ['SMKN', 'SMK NEGERI'], ['SDN', 'SD NEGERI'],
+   ['MIN', 'MI NEGERI'], ['MTSN', 'MTS NEGERI'], ['SATAP', 'SATU ATAP']].forEach(([a, b]) => {
+    t = t.split(' ' + a + ' ').join(' ' + b + ' ');
+  });
+  t = t.split(' NEGERI ').join(' ');
+  return t.replace(/\s+/g, ' ').trim();
+}
+
+// Cocokkan nama pelanggan ke daftar site. Tidak ketemu / ambigu -> '' (dikosongkan)
+function woMatchSite(pelanggan, sites) {
+  const key = woNormSite(pelanggan);
+  if (!key) return '';
+  const hits = sites.filter(s => woNormSite(s) === key);
+  return hits.length === 1 ? hits[0] : '';
+}
+
+// "Prev. Maint" -> preventive, "Maint" -> maintenance, selain itu -> others
+function woMapPekerjaan(p) {
+  const s = String(p || '').toLowerCase().replace(/\./g, '').trim();
+  if (/prev/.test(s)) return { key: 'preventive', custom: '' };
+  if (/^maint/.test(s)) return { key: 'maintenance', custom: '' };
+  return { key: 'others', custom: String(p || '').trim() || 'Others' };
+}
+
+// "Brilliant" -> "Brilliant Nicolas" (cocokkan kata pertama ke daftar nama pemohon)
+function woMapTeknisi(teknisi, presetNames) {
+  const t = String(teknisi || '').trim().toLowerCase();
+  if (!t) return null;
+  const first = t.split(/\s+/)[0];
+  const hit = presetNames.find(n => n.toLowerCase() === t) ||
+    presetNames.find(n => n.toLowerCase().split(/\s+/)[0] === first);
+  return hit ? { nama: hit, custom: '' } : { nama: '__lainnya__', custom: String(teknisi).trim() };
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { parseWoWorkbook, woToIsoDate, woNormSite, woMatchSite, woMapPekerjaan, woMapTeknisi };
+}
+
+/* ===================== DATABASE WO (upload Excel, tiap upload MENGGANTI yang lama) =====================
+   Disimpan di localStorage terpisah dari daftar site (bpu_sites_v1), jadi upload WO
+   baru TIDAK menyentuh database site. */
+const WO_DB_KEY = 'bpu_wo_db_v1';
+
+function loadWoDb() {
+  try {
+    const raw = localStorage.getItem(WO_DB_KEY);
+    if (raw) { const db = JSON.parse(raw); if (db && Array.isArray(db.rows)) return db; }
+  } catch (e) { /* ignore */ }
+  return { rows: [], updatedAt: null, fileName: '' };
+}
+function saveWoDb(db) { localStorage.setItem(WO_DB_KEY, JSON.stringify(db)); }
+
+const BULAN_PENDEK = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+function tglPendek(iso) {
+  if (!iso) return '-';
+  const [y, m, d] = iso.split('-').map(Number);
+  return `${d} ${BULAN_PENDEK[m - 1]} ${y}`;
+}
+
+function updateWoStatus() {
+  const db = loadWoDb();
+  const el = $('woDbStatus');
+  if (!db.rows.length) {
+    el.textContent = 'Belum ada data WO. Upload Excel (.xlsx) berisi kolom WO, PELANGGAN, PEKERJAAN, TGL PEKERJAAN, TEKNISI.';
+    return;
+  }
+  const tgl = db.updatedAt ? new Date(db.updatedAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '-';
+  el.textContent = `✓ ${db.rows.length} WO tersimpan (diupload ${tgl}${db.fileName ? ' · ' + db.fileName : ''}).`;
+}
+
+function setSiteHint(text) {
+  const el = $('siteWoHint');
+  el.textContent = text || '';
+  el.style.display = text ? '' : 'none';
+}
+
+function namaPresetList() {
+  return Array.from($('namaSelect').options).map(o => o.value).filter(v => v !== '__lainnya__');
+}
+
+function renderWoOptions(filter) {
+  const rows = loadWoDb().rows;
+  const box = $('woOptions');
+  box.innerHTML = '';
+  if (!rows.length) { box.classList.remove('open'); return; }
+  const f = (filter || '').toLowerCase().trim();
+  const filtered = f ? rows.filter(r => r.wo.toLowerCase().includes(f) || r.pelanggan.toLowerCase().includes(f)) : rows;
+  filtered.slice(0, 60).forEach(r => {
+    const div = document.createElement('div');
+    div.className = 'option';
+    div.appendChild(document.createTextNode(`${r.wo} · ${r.pelanggan}`));
+    const meta = document.createElement('span');
+    meta.className = 'meta';
+    meta.textContent = [tglPendek(r.tanggal), r.pekerjaan, r.sistem, r.teknisi].filter(Boolean).join(' · ');
+    div.appendChild(meta);
+    div.onclick = () => { applyWoRow(r); box.classList.remove('open'); };
+    box.appendChild(div);
+  });
+  box.classList.toggle('open', filtered.length > 0);
+}
+
+// Isi form dari 1 baris WO. Nominal, Keperluan, Catatan, foto TF & KTP sengaja TIDAK disentuh.
+function applyWoRow(r) {
+  state.wo = r.wo;
+  $('woInput').value = r.wo;
+
+  if (r.tanggal) { state.tanggal = r.tanggal; $('tanggalInput').value = r.tanggal; }
+
+  const matched = woMatchSite(r.pelanggan, loadSites());
+  state.site = matched;
+  $('siteInput').value = matched;
+  setSiteHint(matched ? '' : `Dari WO: "${r.pelanggan}" — belum ada di database site, pilih / tambah manual.`);
+
+  const nm = woMapTeknisi(r.teknisi, namaPresetList());
+  if (nm) {
+    state.nama = nm.nama;
+    state.namaCustom = nm.custom;
+    $('namaSelect').value = nm.nama;
+    $('namaCustomWrap').style.display = nm.nama === '__lainnya__' ? '' : 'none';
+    $('namaCustomInput').value = nm.custom;
+  }
+
+  const jp = woMapPekerjaan(r.pekerjaan);
+  state.jenisPekerjaanKey = jp.key;
+  state.jenisPekerjaanCustom = jp.custom;
+  $('jenisPekerjaanSelect').value = jp.key;
+  $('jenisPekerjaanCustomWrap').style.display = jp.key === 'others' ? '' : 'none';
+  $('jenisPekerjaanCustomInput').value = jp.custom;
+
+  saveDraft();
+  toast(`WO ${r.wo} terisi. Tinggal upload bukti TF & isi Keperluan.`);
+}
+
+async function handleWoExcel(file) {
+  try {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await file.arrayBuffer());
+    const { rows, error } = parseWoWorkbook(wb);
+    if (error || !rows.length) { toast(error || 'Tidak ada data WO di Excel ini.', true); return; }
+    const oldCount = loadWoDb().rows.length;
+    saveWoDb({ rows, updatedAt: new Date().toISOString(), fileName: file.name });
+    updateWoStatus();
+    renderWoOptions('');
+    const sites = loadSites();
+    const cocok = rows.filter(r => woMatchSite(r.pelanggan, sites)).length;
+    toast(`${rows.length} WO tersimpan (${cocok} site cocok dengan database)` + (oldCount ? `, menggantikan ${oldCount} WO lama.` : '.'));
+  } catch (err) {
+    console.error(err);
+    toast('Gagal baca Excel. Pastikan format .xlsx (bukan .xls). ' + err.message, true);
+  }
+}
+
 const state = {
   site: '',
   wo: '',
@@ -699,6 +973,7 @@ function renderSiteOptions(filter) {
       state.site = s;
       $('siteInput').value = s;
       box.classList.remove('open');
+      setSiteHint('');
       saveDraft();
     };
     box.appendChild(div);
@@ -712,6 +987,7 @@ function renderSiteOptions(filter) {
       state.site = added;
       $('siteInput').value = added;
       box.classList.remove('open');
+      setSiteHint('');
       toast('Site baru ditambahkan: ' + added);
       saveDraft();
     };
@@ -1316,10 +1592,19 @@ function init() {
   $('siteInput').addEventListener('input', (e) => renderSiteOptions(e.target.value));
   $('siteInput').addEventListener('focus', (e) => renderSiteOptions(e.target.value));
   document.addEventListener('click', (e) => {
-    if (!e.target.closest('.autocomplete')) $('siteOptions').classList.remove('open');
+    document.querySelectorAll('.option-list').forEach(list => {
+      if (!list.parentElement.contains(e.target)) list.classList.remove('open');
+    });
   });
 
-  $('woInput').addEventListener('input', e => { state.wo = e.target.value; saveDraft(); });
+  $('woInput').addEventListener('input', e => { state.wo = e.target.value; saveDraft(); renderWoOptions(e.target.value); });
+  $('woInput').addEventListener('focus', e => renderWoOptions(e.target.value));
+  $('woExcelInput').addEventListener('change', async e => {
+    const f = e.target.files[0];
+    if (f) await handleWoExcel(f);
+    e.target.value = '';
+  });
+  updateWoStatus();
   $('tanggalInput').addEventListener('input', e => { state.tanggal = e.target.value; saveDraft(); });
 
   $('namaSelect').addEventListener('change', e => {
